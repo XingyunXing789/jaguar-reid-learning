@@ -48,45 +48,100 @@ def average_precision(relevance: Sequence[int]) -> float:
     return precision_sum / relevant_total
 
 
-def rank_by_similarity(similarities: np.ndarray, exclude_self: bool = True) -> np.ndarray:
+def rank_by_similarity(
+    similarities: np.ndarray,
+    exclude_self: bool = True,
+    self_positions: Sequence[int | None] | None = None,
+) -> np.ndarray:
     """Return indices that sort `similarities` in descending order.
 
-    If `exclude_self` is True and the array is square, the self-similarity
-    (diagonal) is excluded by setting it to -infinity before sorting.
+    Self-exclusion options:
+    - Square matrix + `self_positions=None`: the diagonal is set to -inf.
+    - Non-square matrix (or filtered rows) + explicit `self_positions`:
+      a per-row gallery column index to hide (None = nothing to hide).
+      This is how a validation protocol removes the query itself from the
+      gallery even when query rows have been filtered.
+    - `exclude_self=False`: no exclusion at all.
     """
     sims = np.array(similarities, dtype=float, copy=True)
-    if exclude_self and sims.ndim == 2 and sims.shape[0] == sims.shape[1]:
+    square = sims.ndim == 2 and sims.shape[0] == sims.shape[1]
+    if exclude_self and square and self_positions is None:
         np.fill_diagonal(sims, -np.inf)
+    elif exclude_self and self_positions is not None:
+        for row, col in enumerate(self_positions):
+            if col is not None:
+                sims[row, col] = -np.inf
     return np.argsort(-sims, axis=-1, kind="stable")
 
 
+def _resolve_self_positions(
+    n_rows: int,
+    exclude_self: bool,
+    self_positions: Sequence[int | None] | None,
+    is_square: bool,
+) -> List[int | None]:
+    """Normalize self-exclusion into a per-row gallery column (or None)."""
+    if not exclude_self:
+        return [None] * n_rows
+    if self_positions is not None:
+        if len(self_positions) != n_rows:
+            raise ValueError(
+                f"self_positions has {len(self_positions)} entries, expected {n_rows}"
+            )
+        return list(self_positions)
+    if is_square:
+        return list(range(n_rows))  # square matrix: query q sits at column q
+    return [None] * n_rows
+
+
+def _relevance_for_query(
+    order_row: np.ndarray,
+    self_pos: int | None,
+    gallery_labels: np.ndarray,
+    query_label,
+) -> np.ndarray:
+    ranked = order_row
+    if self_pos is not None:
+        ranked = ranked[ranked != self_pos]  # remove the query itself
+    return (gallery_labels[ranked] == query_label).astype(int)
+
+
 def mean_average_precision(
-    similarities: np.ndarray, labels: Sequence, exclude_self: bool = True
+    similarities: np.ndarray,
+    labels: Sequence,
+    exclude_self: bool = True,
+    gallery_labels: Sequence | None = None,
+    self_positions: Sequence[int | None] | None = None,
 ) -> float:
     """Unbalanced mAP: AP of every query, averaged over queries.
 
     Parameters
     ----------
-    similarities: (N, N) matrix, `similarities[q, g]` = similarity(query q, gallery g).
-    labels: length-N sequence of identity labels.
+    similarities: (Q, G) matrix, `similarities[q, g]` = similarity(query q, gallery g).
+    labels: length-Q sequence of query identity labels.
+    gallery_labels: length-G gallery labels; defaults to `labels` (square case).
+    self_positions: per-query gallery column to exclude, or None (square case).
     """
     sims = np.asarray(similarities, dtype=float)
-    order = rank_by_similarity(sims, exclude_self=exclude_self)
-    labels_arr = np.asarray(labels)
-    square = exclude_self and sims.ndim == 2 and sims.shape[0] == sims.shape[1]
+    query_labels = np.asarray(labels)
+    gal_labels = np.asarray(labels if gallery_labels is None else gallery_labels)
+    is_square = sims.ndim == 2 and sims.shape[0] == sims.shape[1]
+    selfs = _resolve_self_positions(sims.shape[0], exclude_self, self_positions, is_square)
+    order = rank_by_similarity(sims, exclude_self=exclude_self, self_positions=selfs)
 
     aps: List[float] = []
     for q in range(sims.shape[0]):
-        ranked = order[q]
-        if square:
-            ranked = ranked[ranked != q]  # remove the query itself
-        relevance = (labels_arr[ranked] == labels_arr[q]).astype(int)
+        relevance = _relevance_for_query(order[q], selfs[q], gal_labels, query_labels[q])
         aps.append(average_precision(relevance))
     return float(np.mean(aps))
 
 
 def identity_balanced_mAP(
-    similarities: np.ndarray, labels: Sequence, exclude_self: bool = True
+    similarities: np.ndarray,
+    labels: Sequence,
+    exclude_self: bool = True,
+    gallery_labels: Sequence | None = None,
+    self_positions: Sequence[int | None] | None = None,
 ) -> float:
     """Identity-balanced mAP: average AP per identity, then mean over identities.
 
@@ -94,24 +149,27 @@ def identity_balanced_mAP(
     This is the educational implementation of the challenge metric.
     """
     sims = np.asarray(similarities, dtype=float)
-    labels_arr = np.asarray(labels)
-    order = rank_by_similarity(sims, exclude_self=exclude_self)
-    square = exclude_self and sims.ndim == 2 and sims.shape[0] == sims.shape[1]
+    query_labels = np.asarray(labels)
+    gal_labels = np.asarray(labels if gallery_labels is None else gallery_labels)
+    is_square = sims.ndim == 2 and sims.shape[0] == sims.shape[1]
+    selfs = _resolve_self_positions(sims.shape[0], exclude_self, self_positions, is_square)
+    order = rank_by_similarity(sims, exclude_self=exclude_self, self_positions=selfs)
 
     per_identity_ap: Dict[str, List[float]] = defaultdict(list)
     for q in range(sims.shape[0]):
-        ranked = order[q]
-        if square:
-            ranked = ranked[ranked != q]  # remove the query itself
-        relevance = (labels_arr[ranked] == labels_arr[q]).astype(int)
-        per_identity_ap[str(labels_arr[q])].append(average_precision(relevance))
+        relevance = _relevance_for_query(order[q], selfs[q], gal_labels, query_labels[q])
+        per_identity_ap[str(query_labels[q])].append(average_precision(relevance))
 
     identity_means = [float(np.mean(v)) for v in per_identity_ap.values()]
     return float(np.mean(identity_means))
 
 
 def cmc(
-    similarities: np.ndarray, labels: Sequence, exclude_self: bool = True
+    similarities: np.ndarray,
+    labels: Sequence,
+    exclude_self: bool = True,
+    gallery_labels: Sequence | None = None,
+    self_positions: Sequence[int | None] | None = None,
 ) -> Dict[int, float]:
     """Cumulative Matching Characteristics.
 
@@ -121,22 +179,23 @@ def cmc(
     (capped at gallery size).
     """
     sims = np.asarray(similarities, dtype=float)
-    labels_arr = np.asarray(labels)
-    order = rank_by_similarity(sims, exclude_self=exclude_self)
-    square = exclude_self and sims.ndim == 2 and sims.shape[0] == sims.shape[1]
+    query_labels = np.asarray(labels)
+    gal_labels = np.asarray(labels if gallery_labels is None else gallery_labels)
+    is_square = sims.ndim == 2 and sims.shape[0] == sims.shape[1]
+    selfs = _resolve_self_positions(sims.shape[0], exclude_self, self_positions, is_square)
+    order = rank_by_similarity(sims, exclude_self=exclude_self, self_positions=selfs)
 
     first_correct_ranks: List[int] = []
     for q in range(sims.shape[0]):
-        ranked = order[q]
-        if square:
-            ranked = ranked[ranked != q]  # remove the query itself
-        matches = (labels_arr[ranked] == labels_arr[q]).astype(int)
+        matches = _relevance_for_query(order[q], selfs[q], gal_labels, query_labels[q])
         idx = np.nonzero(matches)[0]
         # +1: rank is 1-based; if no match exists the query is skipped.
         if idx.size > 0:
             first_correct_ranks.append(int(idx[0]) + 1)
 
-    max_rank = sims.shape[0] - (1 if square else 0)
+    # Effective gallery size: exclude the query itself where present.
+    n_self_excluded = sum(1 for s in selfs if s is not None)
+    max_rank = sims.shape[1] - (1 if n_self_excluded else 0)
     result: Dict[int, float] = {}
     for rank in (1, 5, 10, 20, 50, 100):
         if rank > max_rank:

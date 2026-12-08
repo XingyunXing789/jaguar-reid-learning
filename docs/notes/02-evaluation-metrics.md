@@ -50,6 +50,14 @@ similarity, and computes the same balanced metric. Verified to agree exactly
 with the matrix-based metric on a shared example
 (`test_pairwise_metric_matches_matrix_metric`).
 
+## Self-exclusion as an explicit contract
+
+Metrics initially assumed a square similarity matrix where "row q's self-match
+is column q". The moment a validation protocol filters out partnerless query
+rows, that assumption breaks — the diagonal no longer corresponds to anything.
+The metric functions now accept `self_positions` (per-query gallery column to
+hide) and separate `gallery_labels`. Verified: `tests/test_protocol.py`.
+
 ## Lessons from implementing this by hand
 
 1. The self-match trap: setting the diagonal to -inf makes the query itself
@@ -59,3 +67,6 @@ with the matrix-based metric on a shared example
    on long-tailed data. Know which one you are reporting.
 3. Ties in similarity make ranking order ambiguous; `stable` argsort keeps it
    deterministic.
+4. Row filtering changes index semantics: after masking query rows, "diagonal
+   = self" is false. Pass self-positions explicitly instead of relying on
+   matrix shape.

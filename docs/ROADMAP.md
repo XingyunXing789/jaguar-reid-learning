@@ -24,19 +24,21 @@ leaderboard score is a black box and validation is guesswork.
 - Self-check: can you explain why mAP punishes a bad first retrieval but barely
   notices a bad last one?
 
-## Phase 2 — Validation that doesn't lie (1-2 sessions)
+## Phase 2 — Validation that doesn't lie (1-2 sessions) — COMPLETE
 
 - [x] Stratified per-identity split utility (`src/reid/splits.py`).
-- [ ] Build a fixed validation protocol: which images are queries, which are gallery.
+- [x] Build a fixed validation protocol: which images are queries, which are gallery (`src/reid/protocol.py`).
 - [x] Verify: a random-similarity baseline scores low (~0.17 with 8 identities); a perfect-similarity baseline scores 1.0.
-- Deliverable: `src/baseline/run_synthetic_baseline.py` printing mAP for three baselines (done, all sanity checks pass).
+- [x] Handle partnerless queries explicitly (skipped and counted, never silently scored as 0).
+- [x] Freeze seeds: `compare_protocols()` demonstrates how much score varies across random splits.
+- Deliverable: `src/reid/protocol.py` + `tests/test_protocol.py` (9 tests) + `src/baseline/run_synthetic_baseline.py` (all sanity checks pass).
 
-## Phase 3 — First real embeddings (2-3 sessions)
+## Phase 3 — First real embeddings (2-3 sessions) — NEXT
 
 - [ ] Download a small subset of the public jaguar dataset (or use any animal re-ID data).
 - [ ] Extract embeddings with an off-the-shelf ImageNet backbone (`src/reid/embeddings.py`).
-- [ ] Cosine similarity + retrieval -> measure mAP on the validation split.
-- Deliverable: notebook/script + journal entry with the real number.
+- [ ] Cosine similarity + retrieval -> measure mAP on the validation split (`src/reid/protocol.py`).
+- Deliverable: script + journal entry with the real number.
 
 ## Phase 4 — Metric learning (2-3 sessions)
 
