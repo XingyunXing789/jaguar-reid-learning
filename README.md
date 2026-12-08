@@ -31,6 +31,7 @@ src/
   reid/reranking.py          # k-reciprocal re-ranking (Zhong et al., simplified)
   reid/embeddings.py         # torchvision embedding extractor (optional dependency)
   baseline/run_synthetic_baseline.py  # end-to-end retrieval demo, runs without GPU
+  experiments/run_patterned_images_experiment.py  # simulated coat-pattern Re-ID, 3 extractors compared
 tests/
   test_metrics.py            # correctness checks for the metric implementations
   test_protocol.py           # correctness checks for the validation protocol

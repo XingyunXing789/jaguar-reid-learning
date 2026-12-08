@@ -33,8 +33,12 @@ leaderboard score is a black box and validation is guesswork.
 - [x] Freeze seeds: `compare_protocols()` demonstrates how much score varies across random splits.
 - Deliverable: `src/reid/protocol.py` + `tests/test_protocol.py` (9 tests) + `src/baseline/run_synthetic_baseline.py` (all sanity checks pass).
 
-## Phase 3 — First real embeddings (2-3 sessions) — NEXT
+## Phase 3 — First real embeddings (2-3 sessions) — IN PROGRESS
 
+- [x] Dress rehearsal on simulated coat patterns (`src/experiments/run_patterned_images_experiment.py`):
+      handcrafted task-aligned features 1.0 mAP; random-init ResNet-18 0.80 -> 0.82 after
+      k-reciprocal re-ranking; random-similarity reference 0.18. ImageNet weights blocked
+      by local proxy (script degrades gracefully).
 - [ ] Download a small subset of the public jaguar dataset (or use any animal re-ID data).
 - [ ] Extract embeddings with an off-the-shelf ImageNet backbone (`src/reid/embeddings.py`).
 - [ ] Cosine similarity + retrieval -> measure mAP on the validation split (`src/reid/protocol.py`).
