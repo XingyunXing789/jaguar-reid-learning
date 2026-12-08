@@ -111,7 +111,7 @@ def train(model, image_paths, labels, train_idx, protocol_labels):
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
-            epoch_loss += float(loss)
+            epoch_loss += float(loss.detach())
             steps += 1
         print(f"  epoch {epoch + 1:2d}/{N_EPOCHS}  batch-hard loss: {epoch_loss / max(steps, 1):.4f}")
     model.eval()

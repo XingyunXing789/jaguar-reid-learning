@@ -44,14 +44,17 @@ leaderboard score is a black box and validation is guesswork.
 - [ ] Cosine similarity + retrieval -> measure mAP on the validation split (`src/reid/protocol.py`).
 - Deliverable: script + journal entry with the real number.
 
-## Phase 4 — Metric learning (2-3 sessions) — MOSTLY COMPLETE
+## Phase 4 — Metric learning (2-3 sessions) — COMPLETE
 
 - [x] Batch-hard triplet loss implemented and unit-tested (`src/reid/losses.py`, `tests/test_losses.py`).
 - [x] Fine-tune the backbone with batch-hard triplets (`src/experiments/run_triplet_training.py`):
       spot-only task: random-init 0.44 -> fine-tuned 0.975 balanced mAP (r1 0.35 -> 0.95).
 - [x] Verified the "headroom" lesson: on an easy shortcut-solved dataset, training shows no visible gain — design experiments with difficulty.
-- [ ] ArcFace head comparison.
-- Deliverable: training script + before/after table (done for triplets).
+- [x] ArcFace head comparison (`src/reid/losses.py` + `src/experiments/run_arcface_comparison.py`):
+      ArcFace 1.0000 balanced mAP vs triplet 0.9750 on the same spot-only task;
+      softmax pressure beats pair-only mining here. 10 dedicated unit tests
+      (angular-margin verification, scale sensitivity, gradient flow).
+- Deliverable: training script + before/after table (triplets + ArcFace).
 
 ## Phase 5 — Retrieval tricks (1-2 sessions) — MOSTLY COMPLETE
 

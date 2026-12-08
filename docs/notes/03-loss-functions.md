@@ -1,8 +1,9 @@
 # Note 03 — Loss Functions for Metric Learning
 
-Status: batch-hard triplet loss **verified in code** (`src/reid/losses.py`,
-`tests/test_losses.py`, `src/experiments/run_triplet_training.py`).
-ArcFace remains outline / unverified until the Phase 4 comparison lands.
+Status: batch-hard triplet loss and ArcFace both **verified in code**
+(`src/reid/losses.py`, `tests/test_losses.py`,
+`src/experiments/run_triplet_training.py`,
+`src/experiments/run_arcface_comparison.py`).
 
 ## Contrastive loss
 
@@ -43,18 +44,50 @@ same training showed NO gain (0.90 -> 0.87) because a color shortcut had
 already nearly solved the task. Metric-learning gains are only visible when
 the task difficulty leaves room. Design experiments accordingly.
 
-## ArcFace (additive angular margin)
+## ArcFace (additive angular margin) — VERIFIED
 
-Adds an angular margin to the classification logits on the unit sphere: same
-class must be closer than "just barely correct". Strong for retrieval because
-it shapes the embedding space even though it is trained as classification.
-Note the beautiful irony: classification with an angular margin *becomes* a
-retrieval-friendly training method — classification is fine for training, just
-not for the final prediction interface.
+Mechanism (`src/reid/losses.py`): both embeddings and class weight vectors are
+L2-normalized, so each logit is cos(theta) between an embedding and a class
+vector. The true class's logit becomes s * cos(theta + m): the margin is added
+to the **angle**, then everything is scaled by s and passed through
+cross-entropy. Decision boundaries become angular wedges; identities end up
+evenly spaced on the sphere.
+
+Implementation notes:
+- Margin must be angular, not cosine: cos(theta) + m is nearly free near
+  theta = pi/2 but punishing near 0, while cos(theta + m) enforces a uniform
+  angular gap. Covered by a hand-computed logit test.
+- The class weights live in an `ArcFaceHead` module OUTSIDE the backbone; at
+  retrieval time the head is discarded and only backbone features are used.
+- Labels out of range and mismatched batch sizes raise ValueError; batches
+  smaller than the class count work (unused class rows simply get no gradient).
+
+Verified experimentally (`run_arcface_comparison.py`, same spot-only dataset,
+same frozen protocol, same unfreezing and PK sampler as the triplet arm):
+
+| arm          | balanced mAP raw | reranked | rank-1 raw |
+|--------------|------------------|----------|------------|
+| random init  | 0.4423           | 0.4423   | 0.35       |
+| triplet      | 0.9750           | 0.9250   | 0.95       |
+| ArcFace      | 1.0000           | 0.9500   | 1.00       |
+
+Observations:
+- ArcFace trained as pure classification produced a BETTER retrieval space
+  than distance-trained triplets on this data. Plausible mechanism: ArcFace
+  pushes EVERY sample against ALL class vectors every step (full softmax
+  normalization pressure), while batch-hard triplets only touch the local
+  hardest pair per anchor — a denser, more uniform squeeze on the geometry.
+- Again reranking HURT both trained embeddings (same lesson as session 5):
+  once the space is well-separated, re-ranking noise overrides it. Sweep the
+  blend; never assume.
+- The beautiful irony stands: classification with an angular margin *becomes*
+  a retrieval-friendly training method — classification is fine for training,
+  just not for the final prediction interface.
 
 ## Open questions to resolve with experiments (Phase 4)
 
-- [ ] Does batch-hard triplets beat ArcFace on jaguar-like long-tail synthetic data?
+- [x] Does batch-hard triplets beat ArcFace on jaguar-like long-tail synthetic data?
+      (Answer: no — ArcFace edged it out 1.0000 vs 0.9750 here.)
 - [ ] How does margin size interact with the number of identities?
 - [ ] Do rare identities benefit from oversampling in the sampler?
 
