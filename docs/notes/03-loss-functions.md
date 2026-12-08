@@ -1,7 +1,8 @@
 # Note 03 — Loss Functions for Metric Learning
 
-Status: **outline / unverified** — to be filled in during Phase 4, with every
-claim verified by an experiment in `src/`.
+Status: batch-hard triplet loss **verified in code** (`src/reid/losses.py`,
+`tests/test_losses.py`, `src/experiments/run_triplet_training.py`).
+ArcFace remains outline / unverified until the Phase 4 comparison lands.
 
 ## Contrastive loss
 
@@ -23,6 +24,24 @@ Mining strategies (the part everyone underestimates):
   interesting frontier.
 - batch-hard: for each anchor, use the hardest positive and hardest negative
   within the batch. Standard in modern Re-ID.
+
+## Batch-hard triplet loss — VERIFIED
+
+Implementation notes (`src/reid/losses.py`):
+- Distances computed via ||a-b||^2 = 2 - 2*a.b on L2-normalized embeddings
+  (verified against brute-force cdist in tests).
+- Anchors without both a positive and a negative in the batch contribute 0;
+  when NO anchor qualifies, the loss returns a zero attached to the graph
+  (`dist.sum() * 0.0`) so autograd never sees a disconnected graph.
+
+Verified experimentally (`run_triplet_training.py`, spot-only dataset):
+- random-init ResNet-18: 0.4423 balanced mAP (rank-1 0.35)
+- + batch-hard triplet fine-tuning (layer4+fc, 12 epochs, 60 train images): 0.9750 (rank-1 0.95)
+
+Critical caveat — the headroom lesson: on the EASIER distinct-hue variant the
+same training showed NO gain (0.90 -> 0.87) because a color shortcut had
+already nearly solved the task. Metric-learning gains are only visible when
+the task difficulty leaves room. Design experiments accordingly.
 
 ## ArcFace (additive angular margin)
 

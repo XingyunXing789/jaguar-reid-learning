@@ -44,7 +44,7 @@ IMAGES_PER_IDENTITY = 8
 # --------------------------------------------------------------------- #
 # Data generation
 # --------------------------------------------------------------------- #
-def generate_pattern_image(identity_seed_int: int, variation_rng, identity_index: int):
+def generate_pattern_image(identity_seed_int: int, variation_rng, identity_index: int, share_hue: bool = False):
     """Draw one image: identity-specific spot layout + per-image variation.
 
     `identity_seed_int` seeds a FRESH generator on every call: numpy
@@ -52,15 +52,22 @@ def generate_pattern_image(identity_seed_int: int, variation_rng, identity_index
     a different spot layout (the bug that made this experiment fail on its
     first run). Background hues are evenly spaced across identities (via
     HSV); per-image jitter simulates viewpoint/illumination changes.
+
+    `share_hue=True` gives every identity the SAME neutral background, so
+    identity is encoded ONLY in spot geometry — the closest simulation of
+    real jaguar coat patterns, where color is shared and spots decide.
     """
     import colorsys
 
     from PIL import ImageDraw, ImageEnhance
 
     identity_seed = np.random.default_rng(identity_seed_int)
-    hue = (identity_index / N_IDENTITIES + 0.02 * float(variation_rng.normal())) % 1.0
-    saturation = float(identity_seed.uniform(0.55, 0.8))
-    value = float(identity_seed.uniform(0.55, 0.85))
+    if share_hue:
+        hue, saturation, value = 0.08, 0.45, 0.65  # fixed earthy tone for all
+    else:
+        hue = (identity_index / N_IDENTITIES + 0.02 * float(variation_rng.normal())) % 1.0
+        saturation = float(identity_seed.uniform(0.55, 0.8))
+        value = float(identity_seed.uniform(0.55, 0.85))
     r, g, b = colorsys.hsv_to_rgb(hue, saturation, value)
     base_color = tuple(int(c * 255) for c in (r, g, b))
     img = Image.new("RGB", (IMG_SIZE, IMG_SIZE), base_color)
@@ -82,7 +89,7 @@ def generate_pattern_image(identity_seed_int: int, variation_rng, identity_index
     return ImageEnhance.Brightness(img).enhance(factor)
 
 
-def build_dataset(out_dir: Path):
+def build_dataset(out_dir: Path, share_hue: bool = False):
     """Generate the dataset on disk; returns (image_paths, labels)."""
     master_rng = np.random.default_rng(2026)
     image_paths, labels = [], []
@@ -92,7 +99,9 @@ def build_dataset(out_dir: Path):
         identity_dir.mkdir(parents=True, exist_ok=True)
         for k in range(IMAGES_PER_IDENTITY):
             variation_rng = np.random.default_rng(master_rng.integers(0, 2**32))
-            img = generate_pattern_image(fixed_identity_seed, variation_rng, identity)
+            img = generate_pattern_image(
+                fixed_identity_seed, variation_rng, identity, share_hue=share_hue
+            )
             path = identity_dir / f"img_{k:02d}.png"
             img.save(path)
             image_paths.append(str(path))

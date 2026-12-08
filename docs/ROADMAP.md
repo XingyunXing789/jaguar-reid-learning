@@ -44,19 +44,23 @@ leaderboard score is a black box and validation is guesswork.
 - [ ] Cosine similarity + retrieval -> measure mAP on the validation split (`src/reid/protocol.py`).
 - Deliverable: script + journal entry with the real number.
 
-## Phase 4 — Metric learning (2-3 sessions)
+## Phase 4 — Metric learning (2-3 sessions) — MOSTLY COMPLETE
 
-- [ ] Read up on triplet loss, batch-hard mining, ArcFace (`docs/notes/03-loss-functions.md`).
-- [ ] Fine-tune the backbone with a metric-learning head.
-- [ ] Compare validation mAP before/after.
-- Deliverable: training script + before/after table.
+- [x] Batch-hard triplet loss implemented and unit-tested (`src/reid/losses.py`, `tests/test_losses.py`).
+- [x] Fine-tune the backbone with batch-hard triplets (`src/experiments/run_triplet_training.py`):
+      spot-only task: random-init 0.44 -> fine-tuned 0.975 balanced mAP (r1 0.35 -> 0.95).
+- [x] Verified the "headroom" lesson: on an easy shortcut-solved dataset, training shows no visible gain — design experiments with difficulty.
+- [ ] ArcFace head comparison.
+- Deliverable: training script + before/after table (done for triplets).
 
-## Phase 5 — Retrieval tricks (1-2 sessions)
+## Phase 5 — Retrieval tricks (1-2 sessions) — MOSTLY COMPLETE
 
 - [x] k-reciprocal re-ranking, implemented and verified (`src/reid/reranking.py`, `tests/test_reranking.py`).
+- [x] Raw/reranked blend sweep under the frozen protocol (`run_triplet_training.py`):
+      best blend is data-dependent — raw-only (alpha=1.0) won after strong fine-tuning,
+      reranking helped before it. Never assume, sweep.
 - [ ] GeM pooling, horizontal flip TTA, multi-crop.
-- [ ] Blend raw and reranked scores under the frozen protocol.
-- Deliverable: `docs/notes/04-retrieval-tricks.md` (k-reciprocal section verified) + code.
+- Deliverable: `docs/notes/04-retrieval-tricks.md` (k-reciprocal + blending verified) + code.
 
 ## Phase 6 — Error analysis and polish (ongoing)
 

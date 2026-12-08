@@ -29,13 +29,16 @@ src/
   reid/splits.py             # stratified per-identity train/val split
   reid/protocol.py           # frozen query/gallery validation protocol
   reid/reranking.py          # k-reciprocal re-ranking (Zhong et al., simplified)
+  reid/losses.py             # batch-hard triplet loss for metric learning
   reid/embeddings.py         # torchvision embedding extractor (optional dependency)
   baseline/run_synthetic_baseline.py  # end-to-end retrieval demo, runs without GPU
   experiments/run_patterned_images_experiment.py  # simulated coat-pattern Re-ID, 3 extractors compared
+  experiments/run_triplet_training.py  # metric-learning fine-tuning + blend sweep (Phase 4/5)
 tests/
   test_metrics.py            # correctness checks for the metric implementations
   test_protocol.py           # correctness checks for the validation protocol
   test_reranking.py          # hard-negative demotion + property checks
+  test_losses.py             # triplet loss correctness (requires torch)
 journal/                     # one dated study log per session
 .github/workflows/ci.yml     # runs the tests on every push
 ```
