@@ -28,11 +28,13 @@ src/
   reid/metrics.py            # mAP / identity-balanced mAP / CMC, implemented from scratch
   reid/splits.py             # stratified per-identity train/val split
   reid/protocol.py           # frozen query/gallery validation protocol
+  reid/reranking.py          # k-reciprocal re-ranking (Zhong et al., simplified)
   reid/embeddings.py         # torchvision embedding extractor (optional dependency)
   baseline/run_synthetic_baseline.py  # end-to-end retrieval demo, runs without GPU
 tests/
   test_metrics.py            # correctness checks for the metric implementations
   test_protocol.py           # correctness checks for the validation protocol
+  test_reranking.py          # hard-negative demotion + property checks
 journal/                     # one dated study log per session
 .github/workflows/ci.yml     # runs the tests on every push
 ```

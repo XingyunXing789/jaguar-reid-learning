@@ -49,10 +49,10 @@ leaderboard score is a black box and validation is guesswork.
 
 ## Phase 5 — Retrieval tricks (1-2 sessions)
 
+- [x] k-reciprocal re-ranking, implemented and verified (`src/reid/reranking.py`, `tests/test_reranking.py`).
 - [ ] GeM pooling, horizontal flip TTA, multi-crop.
-- [ ] k-reciprocal re-ranking.
-- [ ] Blend raw and reranked scores.
-- Deliverable: `docs/notes/04-retrieval-tricks.md` + code.
+- [ ] Blend raw and reranked scores under the frozen protocol.
+- Deliverable: `docs/notes/04-retrieval-tricks.md` (k-reciprocal section verified) + code.
 
 ## Phase 6 — Error analysis and polish (ongoing)
 
