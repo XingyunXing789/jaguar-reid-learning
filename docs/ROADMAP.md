@@ -62,8 +62,13 @@ leaderboard score is a black box and validation is guesswork.
 - [x] Raw/reranked blend sweep under the frozen protocol (`run_triplet_training.py`):
       best blend is data-dependent — raw-only (alpha=1.0) won after strong fine-tuning,
       reranking helped before it. Never assume, sweep.
-- [ ] GeM pooling, horizontal flip TTA, multi-crop.
-- Deliverable: `docs/notes/04-retrieval-tricks.md` (k-reciprocal + blending verified) + code.
+- [x] GeM pooling + horizontal flip TTA (`src/reid/tta.py`, `tests/test_tta.py`,
+      `run_tta_experiment.py`): GeM verified +0.054 balanced mAP with no retraining
+      (0.4423 -> 0.4964, random-init); flip TTA verified NEGATIVE on non-symmetric
+      synthetic data (hurts even after training: 0.9750 -> 0.8583) because mirrored
+      views are out-of-distribution there. Re-measure on real jaguar photos.
+- [ ] Multi-crop / multi-scale TTA (same caveat: must match real test-time variation).
+- Deliverable: `docs/notes/04-retrieval-tricks.md` (k-reciprocal + blending + GeM + flip TTA verified) + code.
 
 ## Phase 6 — Error analysis and polish (ongoing)
 

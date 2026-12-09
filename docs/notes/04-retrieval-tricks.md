@@ -1,8 +1,9 @@
 # Note 04 — Retrieval Tricks
 
-Status: k-reciprocal re-ranking **verified in code** (`src/reid/reranking.py`,
-`tests/test_reranking.py`). The remaining tricks are outline / unverified,
-to be filled in during Phase 5.
+Status: k-reciprocal re-ranking, GeM pooling, and flip TTA are **verified in
+code** (`src/reid/reranking.py`, `src/reid/tta.py`, `tests/test_reranking.py`,
+`tests/test_tta.py`, `src/experiments/run_tta_experiment.py`). Multi-crop /
+multi-scale TTA remains outline / unverified.
 
 Each trick here is cheap relative to retraining, which is why Kaggle-style
 retrieval pipelines stack them. Per the challenge notes, a retrieval-first
@@ -40,18 +41,40 @@ Two implementation lessons learned while making it work:
 2. Weighted Jaccard must use `.get()` on both sides of min/max — union
    candidates are not guaranteed to be in either weight dict.
 
-## Embedding pooling (outline)
+## Embedding pooling — VERIFIED
 
 - **Global Average Pooling (GAP)**: default for ResNets.
-- **GeM (Generalized Mean) pooling**: interpolation between GAP and global max;
-  emphasizes discriminative local patterns (spot patterns for jaguars).
-  Trainable exponent p; p=1 is GAP, p->inf is max-pool.
+- **GeM (Generalized Mean) pooling — VERIFIED** (`src/reid/tta.py::gem_pool`,
+  drop-in torch module `GeMPool` / `swap_in_gem_pool`): interpolation between
+  GAP and global max pooling,
+      f_c = ( mean_{h,w} ( max(x_c, eps)^p ) )^(1/p).
+  Verified properties: p=1 exactly equals GAP, p->large approaches global max
+  monotonically, eps clamping keeps negative activations well-defined.
 
-## Test-Time Augmentation (outline)
+  Measured on spot-only data, random-init ResNet-18, frozen protocol:
+  **0.4423 -> 0.4964 balanced mAP** with p=3, no retraining. Sharper spatial
+  pooling lets strongly-activated spot channels outweigh background filler —
+  a real gain from a one-line pooling swap.
 
-- Average the embedding of the image and its horizontal flip (nearly free,
-  often worth +0.5-2 points).
-- Multi-crop / multi-scale: average embeddings over resized versions.
+## Test-Time Augmentation — VERIFIED (negative result)
+
+- Horizontal flip TTA (`src/reid/tta.py::extract_embeddings_tta`): average
+  L2-normalized embeddings of the image and its mirror. Unit-verified to
+  denoise when views are noisy estimates of the same signal.
+- **Measured result on spot-only data: flip TTA HURTS.**
+  - random-init: 0.4423 -> 0.3978
+  - triplet fine-tuned: 0.9750 -> 0.8583 (a big regression!)
+- Root cause, verified by reading the generator: spot layouts use random
+  coordinates and are NOT mirror-symmetric, so a mirrored image is an
+  out-of-distribution view — no gallery image of any identity is ever
+  left-right flipped. Averaging dilutes identity signal with features from
+  views the identity never produces.
+- **Lesson: TTA is not free.** The augmentation must match real test-time
+  variation. Real jaguar photos DO contain both facing directions, so flip
+  TTA must be re-measured on real data before use — never assumed. This is
+  the same shape of lesson as reranking hurting strong embeddings (sweep
+  everything).
+- Multi-crop / multi-scale: still outline / unverified; same caveat applies.
 
 ## Score blending (outline)
 
@@ -62,8 +85,8 @@ Two implementation lessons learned while making it work:
 ## Where the gains are (hypotheses to verify in Phase 5)
 
 - [x] k-reciprocal: largest single gain after a decent embedding (verified on synthetic hard negatives).
-- [ ] TTA-flip: expected small but certain gain.
-- [ ] GeM without retraining (just re-pool a pretrained net): expected minor.
+- [x] TTA-flip: NOT a certain gain — verified negative on non-symmetric synthetic data; re-measure on real jaguar photos.
+- [x] GeM without retraining (just re-pool): verified +0.054 balanced mAP on random-init features (0.4423 -> 0.4964).
 
 ## References
 
