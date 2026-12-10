@@ -1,9 +1,10 @@
 # Note 04 — Retrieval Tricks
 
-Status: k-reciprocal re-ranking, GeM pooling, and flip TTA are **verified in
-code** (`src/reid/reranking.py`, `src/reid/tta.py`, `tests/test_reranking.py`,
-`tests/test_tta.py`, `src/experiments/run_tta_experiment.py`). Multi-crop /
-multi-scale TTA remains outline / unverified.
+Status: k-reciprocal re-ranking, GeM pooling, flip TTA, and multi-scale /
+multi-crop TTA are all **verified in code** (`src/reid/reranking.py`,
+`src/reid/tta.py`, `tests/test_reranking.py`, `tests/test_tta.py`,
+`src/experiments/run_tta_experiment.py`,
+`src/experiments/run_multiscale_tta_experiment.py`).
 
 Each trick here is cheap relative to retraining, which is why Kaggle-style
 retrieval pipelines stack them. Per the challenge notes, a retrieval-first
@@ -74,7 +75,23 @@ Two implementation lessons learned while making it work:
   TTA must be re-measured on real data before use — never assumed. This is
   the same shape of lesson as reranking hurting strong embeddings (sweep
   everything).
-- Multi-crop / multi-scale: still outline / unverified; same caveat applies.
+- Multi-scale / multi-crop TTA — VERIFIED (`src/reid/tta.py::TTAView`,
+  `build_multiscale_views`, `extract_embeddings_multiview`,
+  `src/experiments/run_multiscale_tta_experiment.py`). Run the backbone at
+  several input sizes (224 + 256) and optionally a resize-256/center-crop-224
+  zoom-in view, average per-view L2-normalized features. Unlike mirroring,
+  rescaling keeps the image plausible — but the measurement still split:
+  - random-init: 0.4423 -> 0.3918 (multi-scale HURTS; +crop 0.3880)
+  - triplet fine-tuned: 0.9750 -> 1.0000 (multi-scale HELPS; +crop also 1.0)
+  - triplet + scale+flip views: 1.0 -> 0.85 — mixing the OOD mirrored view
+    into an otherwise good view set drags everything back down.
+  - **Lesson: whether TTA helps depends on the FEATURE QUALITY, not just the
+    view family.** Random features have no trained scale invariance, so
+    averaging across scales just dilutes them; a trained backbone converts
+    the extra views into variance reduction. The same backbone, same views,
+    opposite sign of effect — flip TTA showed the same training-dependent
+    sign flip pattern (negative both before and after training here, but for
+    a different reason: OOD mirrored views).
 
 ## Score blending (outline)
 
@@ -87,6 +104,7 @@ Two implementation lessons learned while making it work:
 - [x] k-reciprocal: largest single gain after a decent embedding (verified on synthetic hard negatives).
 - [x] TTA-flip: NOT a certain gain — verified negative on non-symmetric synthetic data; re-measure on real jaguar photos.
 - [x] GeM without retraining (just re-pool): verified +0.054 balanced mAP on random-init features (0.4423 -> 0.4964).
+- [x] Multi-scale / multi-crop TTA: verified — helps trained features (0.9750 -> 1.0000), hurts random-init ones (0.4423 -> 0.3918); never mix in OOD flip views.
 
 ## References
 

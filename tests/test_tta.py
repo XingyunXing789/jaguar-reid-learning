@@ -98,6 +98,167 @@ class TestViewAveraging:
             average_feature_views([])
 
 
+class TestMultiScaleViews:
+    def test_default_two_scales_no_flip(self):
+        from reid.tta import TTAView, build_multiscale_views
+
+        views = build_multiscale_views()
+        assert views == [
+            TTAView(resize=224, crop=None, flip=False),
+            TTAView(resize=256, crop=None, flip=False),
+        ]
+
+    def test_flip_cartesian_product(self):
+        from reid.tta import build_multiscale_views
+
+        views = build_multiscale_views(scales=(224,), flips=(False, True))
+        assert len(views) == 2
+        assert [v.flip for v in views] == [False, True]
+
+    def test_center_crop_view_added(self):
+        from reid.tta import build_multiscale_views
+
+        views = build_multiscale_views(
+            scales=(224, 256), flips=(False,), center_crop_size=224
+        )
+        assert len(views) == 3
+        last = views[-1]
+        assert (last.resize, last.crop, last.flip) == (256, 224, False)
+
+    def test_center_crop_larger_than_scale_raises(self):
+        from reid.tta import build_multiscale_views
+
+        with pytest.raises(ValueError):
+            build_multiscale_views(scales=(224,), center_crop_size=256)
+
+    def test_nonpositive_scale_raises(self):
+        from reid.tta import build_multiscale_views
+
+        with pytest.raises(ValueError):
+            build_multiscale_views(scales=(0,))
+
+    def test_empty_view_list_rejected_by_extractor(self):
+        # The torch-side extractor must refuse an empty view list.
+        pytest.importorskip("torch")
+        from reid.tta import extract_embeddings_multiview
+
+        with pytest.raises(ValueError):
+            extract_embeddings_multiview(None, [], [])
+
+    def test_multiview_matches_manual_reference(self):
+        # Stub backbone whose features weight the LEFT half of the image,
+        # sensitive to the input size. Two views (resize 224, resize 256):
+        # the extractor must return the per-view-normalized mean of both.
+        pytest.importorskip("torch")
+        import torch
+        import torch.nn as nn
+        from PIL import Image
+
+        from reid.tta import TTAView, average_feature_views, extract_embeddings_multiview
+
+        torch.manual_seed(0)
+
+        class LeftHalfModel(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.w = nn.Parameter(torch.ones(3, 3), requires_grad=False)
+
+            def forward(self, x):
+                # Feature = channel-wise sum over the left half of the frame;
+                # depends on the resize size because the resized image content
+                # scales with it.
+                feat = (x[:, :, :, : x.shape[3] // 2]).sum(dim=(1, 2, 3))
+                return feat.unsqueeze(-1) * torch.eye(3)
+
+        with __import__("tempfile").TemporaryDirectory() as tmp:
+            paths = []
+            for i in range(3):
+                arr = np.full((28, 28, 3), i * 10 + 5, dtype=np.uint8)
+                p = Path(tmp) / f"img_{i}.png"
+                Image.fromarray(arr).save(p)
+                paths.append(str(p))
+
+            model = LeftHalfModel().eval()
+            views = [
+                TTAView(resize=224, crop=None, flip=False),
+                TTAView(resize=256, crop=None, flip=False),
+                TTAView(resize=256, crop=224, flip=False),
+            ]
+            out = extract_embeddings_multiview(model, paths, views)
+
+            # Manual reference with the same transforms.
+            from torchvision import transforms
+
+            norm = transforms.Normalize(
+                mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]
+            )
+            manual = []
+            for v in views:
+                feats = []
+                for p in paths:
+                    t = transforms.Compose(
+                        [
+                            transforms.Resize((v.resize, v.resize)),
+                            *(
+                                [transforms.CenterCrop(v.crop)]
+                                if v.crop is not None
+                                else []
+                            ),
+                            transforms.ToTensor(),
+                            norm,
+                        ]
+                    )
+                    img = t(Image.open(p).convert("RGB"))
+                    feats.append(
+                        (img[:, :, : img.shape[2] // 2]).sum().unsqueeze(-1)
+                        * torch.eye(3)
+                    )
+                f = torch.stack(feats).numpy()
+                f = f / np.clip(np.linalg.norm(f, axis=1, keepdims=True), 1e-12, None)
+                manual.append(f)
+            expected = average_feature_views(manual)
+            assert np.allclose(out, expected, atol=1e-5)
+
+    def test_single_view_multiview_equals_plain_tta(self):
+        # extract_embeddings_tta(scales=(224,)) must agree with the generic
+        # multiview extractor given the equivalent single flip view.
+        pytest.importorskip("torch")
+        import torch
+        import torch.nn as nn
+        from PIL import Image
+
+        from reid.tta import (
+            build_multiscale_views,
+            extract_embeddings_multiview,
+            extract_embeddings_tta,
+        )
+
+        torch.manual_seed(1)
+
+        class ConstantModel(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.dummy = nn.Parameter(torch.zeros(1), requires_grad=False)
+
+            def forward(self, x):
+                return x.mean(dim=(1, 2, 3)).unsqueeze(-1) * torch.ones(1, 4)
+
+        with __import__("tempfile").TemporaryDirectory() as tmp:
+            paths = []
+            for i in range(2):
+                arr = np.full((24, 24, 3), i * 30 + 10, dtype=np.uint8)
+                p = Path(tmp) / f"img_{i}.png"
+                Image.fromarray(arr).save(p)
+                paths.append(str(p))
+
+            model = ConstantModel().eval()
+            via_tta = extract_embeddings_tta(model, paths, flips=(True,))
+            via_generic = extract_embeddings_multiview(
+                model, paths, build_multiscale_views(scales=(224,), flips=(True,))
+            )
+            assert np.allclose(via_tta, via_generic, atol=1e-6)
+
+
 class TestTorchSide:
     def test_gem_module_matches_numpy(self):
         torch = pytest.importorskip("torch")

@@ -56,7 +56,7 @@ leaderboard score is a black box and validation is guesswork.
       (angular-margin verification, scale sensitivity, gradient flow).
 - Deliverable: training script + before/after table (triplets + ArcFace).
 
-## Phase 5 — Retrieval tricks (1-2 sessions) — MOSTLY COMPLETE
+## Phase 5 — Retrieval tricks (1-2 sessions) — COMPLETE
 
 - [x] k-reciprocal re-ranking, implemented and verified (`src/reid/reranking.py`, `tests/test_reranking.py`).
 - [x] Raw/reranked blend sweep under the frozen protocol (`run_triplet_training.py`):
@@ -67,8 +67,15 @@ leaderboard score is a black box and validation is guesswork.
       (0.4423 -> 0.4964, random-init); flip TTA verified NEGATIVE on non-symmetric
       synthetic data (hurts even after training: 0.9750 -> 0.8583) because mirrored
       views are out-of-distribution there. Re-measure on real jaguar photos.
-- [ ] Multi-crop / multi-scale TTA (same caveat: must match real test-time variation).
-- Deliverable: `docs/notes/04-retrieval-tricks.md` (k-reciprocal + blending + GeM + flip TTA verified) + code.
+- [x] Multi-crop / multi-scale TTA (`TTAView` + `build_multiscale_views` +
+      `extract_embeddings_multiview` in `src/reid/tta.py`, 8 new tests (72 total),
+      `run_multiscale_tta_experiment.py`): verified training-state-dependent —
+      HURTS random-init features (0.4423 -> 0.3918), HELPS triplet-trained ones
+      (0.9750 -> 1.0000); mixing OOD flip views into the view set drags the
+      trained result back down (1.0 -> 0.85). Whether TTA pays depends on
+      feature quality, not just on whether the view is plausible.
+- Deliverable: `docs/notes/04-retrieval-tricks.md` (k-reciprocal + blending +
+  GeM + flip TTA + multi-scale TTA verified) + code.
 
 ## Phase 6 — Error analysis and polish (ongoing)
 

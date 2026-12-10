@@ -1,28 +1,90 @@
 """Test-time augmentation and pooling tricks (Phase 5 deliverable).
 
-Two inference-time upgrades that cost no re-training:
+Three inference-time upgrades that cost no re-training:
 
 1. Horizontal flip TTA — run the backbone on the image AND its mirror,
    average the two feature vectors. Wildlife photos have no inherent
    left/right: a jaguar photographed facing left in the query set may face
    right in the gallery. Averaging views makes the embedding partially
-   mirror-invariant for free.
+   mirror-invariant for free. (Verified to HURT on non-mirror-symmetric
+   synthetic data — enable only when the view is in-distribution.)
 
-2. GeM (generalized-mean) pooling — replaces global average pooling with
+2. Multi-scale / multi-crop TTA — run the backbone at several input sizes
+   (and optionally a resize+center-crop zoom-in view), average features.
+   Mimics camera zoom / subject-distance variation: the same jaguar fills a
+   different fraction of the frame in query vs gallery shots. Unlike
+   mirroring, rescaling keeps the image plausible, so it is the safer
+   default view family to try first on real data.
+
+3. GeM (generalized-mean) pooling — replaces global average pooling with
        f_c = ( mean_{h,w} ( max(x_c, eps)^p ) )^(1/p)
    With p=1 this IS average pooling; as p -> inf it becomes max pooling.
    p in between (typical 3) sharpens the spatial pooling: strongly activated
    spot-sensitive feature channels get more say than background filler.
 
 The numpy functions here are testable without torch; the torch pieces
-(`GeMPool`, `extract_embeddings_tta`) import lazily like embeddings.py.
+(`GeMPool`, `extract_embeddings_multiview`) import lazily like embeddings.py.
 """
 
 from __future__ import annotations
 
-from typing import List
+from dataclasses import dataclass
+from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
+
+
+@dataclass(frozen=True)
+class TTAView:
+    """One augmented view specification.
+
+    resize: square side the image is resized to (must be fed to the backbone
+        through the standard ImageNet normalization).
+    crop: optional center-crop side applied AFTER resizing (None = keep the
+        full resized frame). A resize-256/crop-224 view is the classic
+        "zoom-in" multi-crop variant of a resize-224 view.
+    flip: whether the view is horizontally mirrored.
+    """
+
+    resize: int
+    crop: Optional[int] = None
+    flip: bool = False
+
+
+def build_multiscale_views(
+    scales: Sequence[int] = (224, 256),
+    flips: Sequence[bool] = (False,),
+    center_crop_size: Optional[int] = None,
+) -> List[TTAView]:
+    """Enumerate multi-scale / multi-crop views.
+
+    scales: full-frame sizes (one view per size per flip).
+    center_crop_size: if given, adds one zoom-in view per flip — the image is
+        resized to the LARGEST scale and center-cropped back to this size.
+        This mimics camera zoom/subject-distance variation: the jaguar body
+        fills a different fraction of the frame in query vs gallery shots.
+
+    Note the flip default is (False,) — flip TTA must be opted in explicitly,
+    because it is only justified when mirrored views are in-distribution
+    (verified NEGATIVE on the synthetic spot task, journal 2026-12-09).
+    """
+    views: List[TTAView] = []
+    for size in scales:
+        if size <= 0:
+            raise ValueError(f"scales must be positive, got {size}")
+        for flip in flips:
+            views.append(TTAView(resize=int(size), crop=None, flip=bool(flip)))
+    if center_crop_size is not None:
+        if max(scales) <= center_crop_size:
+            raise ValueError(
+                "center_crop_size must be smaller than the largest scale, "
+                f"got crop {center_crop_size} vs max scale {max(scales)}"
+            )
+        for flip in flips:
+            views.append(
+                TTAView(resize=int(max(scales)), crop=int(center_crop_size), flip=bool(flip))
+            )
+    return views
 
 
 def gem_pool(feature_maps: np.ndarray, p: float = 3.0, eps: float = 1e-12) -> np.ndarray:
@@ -103,47 +165,58 @@ def swap_in_gem_pool(model, p: float = 3.0):
     return model
 
 
-def extract_embeddings_tta(
+def extract_embeddings_multiview(
     model,
     image_paths: List[str],
+    views: Sequence[TTAView],
     batch_size: int = 32,
-    flips=(False, True),
     normalize_per_view: bool = True,
 ) -> np.ndarray:
-    """Embeddings averaged over augmented views (horizontal flip TTA).
+    """Embeddings averaged over an explicit list of augmented views.
 
-    One forward pass per requested view; features are (optionally)
-    L2-normalized per view, averaged, then L2-normalized again so the
-    result plugs straight into cosine similarity.
+    Generalizes flip TTA: each TTAView describes one (resize, crop, flip)
+    pass through the backbone. Features are (optionally) L2-normalized per
+    view, averaged across views, then L2-normalized again so the result
+    plugs straight into cosine similarity.
     """
     import torch
     from PIL import Image
     from torchvision import transforms
 
-    transform = transforms.Compose(
-        [
-            transforms.Resize((224, 224)),
-            transforms.ToTensor(),
-            transforms.Normalize(
-                mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]
-            ),
-        ]
-    )
-    model.eval()
-    device = next(model.parameters()).device
+    if not views:
+        raise ValueError("need at least one TTAView")
 
     tensors = []
     for path in image_paths:
         img = Image.open(path).convert("RGB")
-        tensors.append(transform(img))
+        tensors.append(img)  # keep PIL images; each view resizes separately
+
+    model.eval()
+    device = next(model.parameters()).device
 
     view_features = []
     with torch.no_grad():
-        for flip in flips:
+        for view in views:
+            tf = transforms.Compose(
+                [
+                    transforms.Resize((view.resize, view.resize)),
+                    *(
+                        [transforms.CenterCrop(view.crop)]
+                        if view.crop is not None
+                        else []
+                    ),
+                    transforms.ToTensor(),
+                    transforms.Normalize(
+                        mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]
+                    ),
+                ]
+            )
             chunks = []
             for start in range(0, len(tensors), batch_size):
-                batch = torch.stack(tensors[start : start + batch_size]).to(device)
-                if flip:
+                batch = torch.stack(
+                    [tf(img) for img in tensors[start : start + batch_size]]
+                ).to(device)
+                if view.flip:
                     batch = torch.flip(batch, dims=[3])  # mirror left/right
                 features = model(batch)
                 chunks.append(features.cpu().numpy())
@@ -153,3 +226,25 @@ def extract_embeddings_tta(
                 feats = feats / np.clip(norms, 1e-12, None)
             view_features.append(feats)
     return average_feature_views(view_features)
+
+
+def extract_embeddings_tta(
+    model,
+    image_paths: List[str],
+    batch_size: int = 32,
+    flips=(False, True),
+    normalize_per_view: bool = True,
+) -> np.ndarray:
+    """Embeddings averaged over augmented views (horizontal flip TTA).
+
+    Thin wrapper around extract_embeddings_multiview for the single-scale
+    flip case.
+    """
+    views = build_multiscale_views(scales=(224,), flips=flips)
+    return extract_embeddings_multiview(
+        model,
+        image_paths,
+        views,
+        batch_size=batch_size,
+        normalize_per_view=normalize_per_view,
+    )
