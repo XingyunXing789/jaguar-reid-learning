@@ -224,3 +224,8 @@ __marimo__/
 
 # WorkBuddy local workspace data (agent memory, not project content)
 .workbuddy/
+
+# Local datasets / experiment outputs (never commit data or generated artifacts)
+data/
+outputs/
+*.ckpt

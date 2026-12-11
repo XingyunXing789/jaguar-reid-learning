@@ -77,10 +77,21 @@ leaderboard score is a black box and validation is guesswork.
 - Deliverable: `docs/notes/04-retrieval-tricks.md` (k-reciprocal + blending +
   GeM + flip TTA + multi-scale TTA verified) + code.
 
-## Phase 6 — Error analysis and polish (ongoing)
+## Phase 6 — Error analysis and polish (ongoing) — STARTED
 
-- [ ] Which jaguars fail? (long tail = least-seen identities)
-- [ ] Inspect worst queries by eye: pose, occlusion, similar siblings?
+- [x] Which jaguars fail? Implemented and run on the spot-only task
+      (`src/reid/error_analysis.py`, `tests/test_error_analysis.py` (12 tests),
+      `src/experiments/run_error_analysis.py`): per-identity AP decomposition
+      re-aggregates EXACTLY to the protocol's balanced mAP (test-enforced).
+      Random-init: jag_00 is a universal impostor (wrongly tops 4 identities'
+      queries). Trained: failure collapses to one pair (jag_06 -> jag_04).
+- [x] Inspect worst queries: `worst_queries` returns the bottom-k list with
+      the top-1 impostor identity attached (the targeted human-inspection
+      list). Synthetic version done — the real-data image-by-image inspection
+      is pending until the real dataset downloads.
+- [ ] Long-tail check on REAL data: queries-vs-AP correlation is implemented
+      but NaN on the balanced synthetic set; needs the real 13-183-images-
+      per-identity distribution.
 - [ ] Resolution / backbone swaps only after validation protocol is preserved.
 
 ## Rules of the project

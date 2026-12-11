@@ -22,7 +22,7 @@ from typing import Dict, List, Sequence
 
 import numpy as np
 
-from .metrics import cmc, identity_balanced_mAP
+from .metrics import cmc, identity_balanced_mAP, mean_average_precision
 from .splits import stratified_split
 
 
@@ -85,20 +85,23 @@ class ValidationProtocol:
         }
 
     # ------------------------------------------------------------------ #
-    def evaluate(self, similarity_matrix: np.ndarray) -> Dict[str, float]:
-        """Score a full (N, N) similarity matrix under this protocol.
+    def analysis_view(self, similarity_matrix: np.ndarray) -> Dict[str, object]:
+        """Expose the exact slices evaluate() scores, for error analysis.
 
-        Parameters
-        ----------
-        similarity_matrix:
-            `similarity_matrix[q, g]` = similarity between image q and image g
-            over the WHOLE dataset (train + val). Rows/columns are sliced to
-            the protocol's query/gallery indices internally, so experiment
-            code can pass one matrix and never touch the split itself.
+        Error analysis needs more than the scalar score: per-query APs, the
+        identity of wrong top matches, and which dataset images were scored.
+        This method returns the SAME filtered view evaluate() uses, so both
+        paths can never disagree about which queries count.
 
         Returns
         -------
-        Dict with `balanced_mAP`, `mAP_unbalanced`, CMC ranks, and query stats.
+        Dict with:
+        - `sub`: (n_scored_queries, n_gallery) similarity sub-matrix.
+        - `query_labels`, `gallery_labels`: identity labels for the rows/cols.
+        - `self_positions`: per-row gallery column of the query itself
+          (None where the query is absent from the gallery).
+        - `scored_dataset_indices`: original dataset index of each kept query.
+        - `skipped_dataset_indices`: original dataset index of skipped queries.
         """
         if similarity_matrix.shape != (len(self.labels_arr), len(self.labels_arr)):
             raise ValueError(
@@ -123,10 +126,41 @@ class ValidationProtocol:
             gallery_pos[int(q)] if keep else None
             for q, keep in zip(self.query_idx, keep_mask)
         ]
-        if not keep_mask.all():
-            sub = sub[keep_mask]
-            query_labels = query_labels[keep_mask]
-            self_positions = [sp for sp, k in zip(self_positions, keep_mask) if k]
+
+        scored = [int(q) for q, k in zip(self.query_idx, keep_mask) if k]
+        skipped = [int(q) for q, k in zip(self.query_idx, keep_mask) if not k]
+        return {
+            "sub": sub[keep_mask] if not keep_mask.all() else sub,
+            "query_labels": query_labels[keep_mask] if not keep_mask.all() else query_labels,
+            "gallery_labels": gallery_labels,
+            "self_positions": [
+                sp for sp, k in zip(self_positions, keep_mask) if k
+            ] if not keep_mask.all() else self_positions,
+            "scored_dataset_indices": scored,
+            "skipped_dataset_indices": skipped,
+        }
+
+    # ------------------------------------------------------------------ #
+    def evaluate(self, similarity_matrix: np.ndarray) -> Dict[str, float]:
+        """Score a full (N, N) similarity matrix under this protocol.
+
+        Parameters
+        ----------
+        similarity_matrix:
+            `similarity_matrix[q, g]` = similarity between image q and image g
+            over the WHOLE dataset (train + val). Rows/columns are sliced to
+            the protocol's query/gallery indices internally, so experiment
+            code can pass one matrix and never touch the split itself.
+
+        Returns
+        -------
+        Dict with `balanced_mAP`, `mAP_unbalanced`, CMC ranks, and query stats.
+        """
+        view = self.analysis_view(similarity_matrix)
+        sub = np.asarray(view["sub"])
+        query_labels = np.asarray(view["query_labels"])
+        gallery_labels = np.asarray(view["gallery_labels"])
+        self_positions = view["self_positions"]
 
         result: Dict[str, float] = {
             "balanced_mAP": identity_balanced_mAP(
@@ -135,8 +169,14 @@ class ValidationProtocol:
                 gallery_labels=gallery_labels,
                 self_positions=self_positions,
             ),
-            "n_scored_queries": int(keep_mask.sum()),
-            "n_skipped_queries": int((~keep_mask).sum()),
+            "mAP_unbalanced": mean_average_precision(
+                sub,
+                query_labels,
+                gallery_labels=gallery_labels,
+                self_positions=self_positions,
+            ),
+            "n_scored_queries": len(view["scored_dataset_indices"]),
+            "n_skipped_queries": len(view["skipped_dataset_indices"]),
         }
         for rank, value in cmc(
             sub,
