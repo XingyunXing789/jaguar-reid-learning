@@ -89,15 +89,22 @@ def generate_pattern_image(identity_seed_int: int, variation_rng, identity_index
     return ImageEnhance.Brightness(img).enhance(factor)
 
 
-def build_dataset(out_dir: Path, share_hue: bool = False):
-    """Generate the dataset on disk; returns (image_paths, labels)."""
+def build_dataset(out_dir: Path, share_hue: bool = False, counts=None):
+    """Generate the dataset on disk; returns (image_paths, labels).
+
+    `counts` optionally overrides IMAGES_PER_IDENTITY with an explicit
+    images-per-identity sequence — the long-tail simulation used by the
+    Phase 6 long-tail experiment (real jaguar data has 13-183 images per
+    identity; the balanced default is the exception, not the rule).
+    """
     master_rng = np.random.default_rng(2026)
     image_paths, labels = [], []
     for identity in range(N_IDENTITIES):
         fixed_identity_seed = int(master_rng.integers(0, 2**32))
+        n_images = int(counts[identity]) if counts is not None else IMAGES_PER_IDENTITY
         identity_dir = out_dir / f"identity_{identity:02d}"
         identity_dir.mkdir(parents=True, exist_ok=True)
-        for k in range(IMAGES_PER_IDENTITY):
+        for k in range(n_images):
             variation_rng = np.random.default_rng(master_rng.integers(0, 2**32))
             img = generate_pattern_image(
                 fixed_identity_seed, variation_rng, identity, share_hue=share_hue

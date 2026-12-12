@@ -89,10 +89,22 @@ leaderboard score is a black box and validation is guesswork.
       the top-1 impostor identity attached (the targeted human-inspection
       list). Synthetic version done — the real-data image-by-image inspection
       is pending until the real dataset downloads.
-- [ ] Long-tail check on REAL data: queries-vs-AP correlation is implemented
-      but NaN on the balanced synthetic set; needs the real 13-183-images-
-      per-identity distribution.
-- [ ] Resolution / backbone swaps only after validation protocol is preserved.
+- [x] Long-tail check, dry-run on an UNBALANCED synthetic set (session 10,
+      `run_longtail_synthetic_experiment.py`): per-identity counts 26..3
+      give the count-vs-AP correlation variance — random-init correlation
+      **-0.498** ("rare identities fail first", now measured). Learned the
+      two NaN causes (zero count variance vs zero failures), and the gotcha
+      that identities with 1 val image fall out of the scored view at
+      educational scale. The REAL-data correlation still needs Phase 3.
+- [ ] Long-tail check on REAL data: same correlation on the real 13-183-
+      images-per-identity distribution, plus real-image worst-query
+      inspection (blocked on the dataset download).
+- [x] Resolution / backbone swaps only after validation protocol is
+      preserved (session 10, `run_resolution_backbone_experiment.py` +
+      `image_size` in `embeddings.py`): 2x3 sweep, all cells pass the
+      mechanical protocol-preservation invariant. Random-init finding:
+      LOW resolution is much better (r50@112 = 1.0000 vs 0.66@224);
+      re-measure with pretrained weights before trusting it on real data.
 
 ## Rules of the project
 

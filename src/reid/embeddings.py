@@ -48,15 +48,28 @@ def build_backbone(model_name: str = "resnet50", pretrained: bool = True):
     return model, feature_dim
 
 
-def extract_embeddings(model, image_paths: List[str], batch_size: int = 32) -> np.ndarray:
-    """Compute L2-normalized embeddings for a list of image files."""
+def extract_embeddings(
+    model, image_paths: List[str], batch_size: int = 32, image_size: int = 224
+) -> np.ndarray:
+    """Compute L2-normalized embeddings for a list of image files.
+
+    `image_size` is the square side every image is resized to before the
+    backbone. ResNet's final average pooling is adaptive, so ANY size works
+    — but the features change: lower resolution blurs away spot-level detail
+    (the jaguar coat signal lives in small-scale geometry), while larger
+    inputs cost quadratic compute. This parameter exists so the Phase 6
+    resolution sweep can measure the trade-off instead of assuming it.
+    """
     import torch
     from PIL import Image
     from torchvision import transforms
 
+    if image_size <= 0:
+        raise ValueError(f"image_size must be positive, got {image_size}")
+
     transform = transforms.Compose(
         [
-            transforms.Resize((224, 224)),
+            transforms.Resize((image_size, image_size)),
             transforms.ToTensor(),
             transforms.Normalize(
                 mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]
