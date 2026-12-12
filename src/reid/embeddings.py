@@ -48,6 +48,27 @@ def build_backbone(model_name: str = "resnet50", pretrained: bool = True):
     return model, feature_dim
 
 
+def build_eval_transform(image_size: int = 224):
+    """The standard inference pipeline: square resize -> tensor -> ImageNet norm.
+
+    Shared by extraction AND by metric-learning training loops, so a model is
+    always fed exactly the same preprocessing it will see at eval time. A
+    train/eval preprocessing mismatch would silently shift the feature
+    distribution — the same class of bug as a protocol leak, just quieter.
+    """
+    from torchvision import transforms
+
+    if image_size <= 0:
+        raise ValueError(f"image_size must be positive, got {image_size}")
+    return transforms.Compose(
+        [
+            transforms.Resize((image_size, image_size)),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+        ]
+    )
+
+
 def extract_embeddings(
     model, image_paths: List[str], batch_size: int = 32, image_size: int = 224
 ) -> np.ndarray:
@@ -62,20 +83,8 @@ def extract_embeddings(
     """
     import torch
     from PIL import Image
-    from torchvision import transforms
 
-    if image_size <= 0:
-        raise ValueError(f"image_size must be positive, got {image_size}")
-
-    transform = transforms.Compose(
-        [
-            transforms.Resize((image_size, image_size)),
-            transforms.ToTensor(),
-            transforms.Normalize(
-                mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]
-            ),
-        ]
-    )
+    transform = build_eval_transform(image_size)
     model.eval()
     device = next(model.parameters()).device
     chunks = []

@@ -271,6 +271,23 @@ class TestTorchSide:
         out_numpy = gem_pool(x, p=3.0, eps=1e-6)
         assert np.allclose(out_torch, out_numpy, atol=1e-5)
 
+    def test_gem_p1_equals_native_avgpool(self):
+        # The resolution-training experiment evaluates "GAP" vs "gem3" by
+        # swapping model.avgpool. Its GAP reference relies on the fact that
+        # GeMPool(p=1) IS average pooling — pin that equivalence on real
+        # backbone feature maps so the matrix's pooling axis is honest.
+        pytest.importorskip("torch")
+        import torch
+        from torch.nn import AdaptiveAvgPool2d
+
+        from reid.tta import GeMPool
+
+        torch.manual_seed(1)
+        x = torch.rand(2, 8, 7, 7) + 0.01  # keep activations above GeM's eps clamp
+        gem1 = GeMPool(p=1.0)(x)
+        avg = AdaptiveAvgPool2d(1)(x)
+        assert torch.allclose(gem1, avg, atol=1e-6)
+
     def test_swap_keeps_output_dim(self):
         pytest.importorskip("torch")
         from reid.tta import swap_in_gem_pool

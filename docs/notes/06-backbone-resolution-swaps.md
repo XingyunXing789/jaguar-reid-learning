@@ -54,3 +54,45 @@ re-aggregate EXACTLY to the protocol's balanced mAP. All six cells passed.
 3. **Feature quality inverts TTA/rotation/resolution intuitions** (see note
    04: multi-scale TTA also reversed sign between random-init and trained
    features). Any inference-time knob must be re-measured per training state.
+
+## Session 11 — the matrix re-measured AFTER triplet training
+
+`src/experiments/run_resolution_training_experiment.py` trains resnet18
+with batch-hard triplets at 112 and 224, then evaluates EVERY (train-res,
+eval-res, pooling) combination under the frozen protocol (all cells pass
+the protocol-preservation invariant). Balanced mAP:
+
+| train-res | pooling | eval 112 | eval 224 | eval 320 | random-init at same eval res (best pooling) |
+|----------:|---------|---------:|---------:|---------:|--------------------------------------------:|
+| 112       | gap     | **1.0000** | 0.5402 | 0.4032 | 0.8833 / 0.4423 / 0.3714 |
+| 112       | gem3    | **1.0000** | 0.5022 | 0.4638 | 0.8833 / 0.4964 / 0.3883 |
+| 224       | gap     | 0.8372   | 0.9750   | 0.6912   | 0.8833 / 0.4423 / 0.3714 |
+| 224       | gem3    | 0.9313   | **1.0000** | 0.8333 | 0.8833 / 0.4964 / 0.3883 |
+
+Findings:
+
+1. **Train/eval resolution must MATCH — and the penalty is asymmetric.**
+   A model trained at 112 collapses when evaluated at 224 (1.0000 ->
+   ~0.50-0.54); a model trained at 224 degrades less at 112 (0.9750 ->
+   0.84-0.93). Whatever resolution training uses, inference must use the
+   same one. Multi-scale TTA across train/eval mismatched sizes would mix
+   features of different quality — a concrete mechanism behind the earlier
+   "one OOD view poisons a good view set" observation.
+2. **GeM's gain PERSISTS and grows after training** (train@224: gap 0.9750
+   -> gem 1.0000; eval@320: 0.6912 -> 0.8333; eval@112: 0.8372 -> 0.9313).
+   Sharper spatial pooling makes trained features more robust to
+   resolution change — GeM is now verified on both sides of the training
+   boundary, unlike flip TTA (negative) and multi-scale TTA (mixed).
+3. **The "low-res is better" question stays open on this task — it is too
+   easy to answer.** Both training resolutions saturate at 1.0000 when
+   train-res = eval-res, so the sweep cannot rank them; only the
+   MISMATCH penalty is measurable here. The artifact question needs
+   real/pretrained data (or a harder synthetic task).
+4. **Process catch: the first run's sanity assertion exposed a real bug**
+   — the training tensor stack was built over the full dataset while batch
+   indices pointed into the train-only list, silently training on a
+   scrambled subset that included val images (score ~0.33, "worse than
+   random-init" was the tell). Index spaces across train/full-dataset
+   boundaries are exactly where silent protocol leaks live; the assertion
+   pattern (training must beat random-init at matching resolution) is what
+   caught it.

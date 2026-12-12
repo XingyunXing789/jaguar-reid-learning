@@ -76,6 +76,44 @@ class TestExtractEmbeddingsResolution:
             assert np.allclose(norms, 1.0, atol=1e-6)
 
 
+class TestBuildEvalTransform:
+    def test_invalid_size_raises(self):
+        pytest.importorskip("torch")
+        from reid.embeddings import build_eval_transform
+
+        with pytest.raises(ValueError):
+            build_eval_transform(0)
+
+    def test_output_shape_and_value_range(self, tmp_path):
+        pytest.importorskip("torch")
+        torch = pytest.importorskip("torch")
+        from PIL import Image
+
+        from reid.embeddings import build_eval_transform
+
+        for size in (64, 112, 224):
+            tf = build_eval_transform(size)
+            img = Image.new("RGB", (300, 200), (128, 64, 32))
+            t = tf(img)
+            assert t.shape == (3, size, size)
+            # ImageNet normalization clamps every channel well inside [-3, 3].
+            assert float(t.min()) > -3.0 and float(t.max()) < 3.0
+            assert t.dtype == torch.float32
+
+    def test_deterministic_repeated_calls(self, tmp_path):
+        # The shared pipeline must be deterministic so a training loop and
+        # the extractor feeding the same file always agree bit-for-bit.
+        pytest.importorskip("torch")
+        import torch
+        from PIL import Image
+
+        from reid.embeddings import build_eval_transform
+
+        img = Image.new("RGB", (100, 100), (10, 200, 90))
+        tf = build_eval_transform(112)
+        assert torch.allclose(tf(img), tf(img))
+
+
 class TestCosineSimilarityMatrix:
     def test_diagonal_is_one_and_symmetric(self):
         pytest.importorskip("torch")

@@ -105,6 +105,17 @@ leaderboard score is a black box and validation is guesswork.
       mechanical protocol-preservation invariant. Random-init finding:
       LOW resolution is much better (r50@112 = 1.0000 vs 0.66@224);
       re-measure with pretrained weights before trusting it on real data.
+- [x] Resolution re-measured AFTER triplet training (session 11,
+      `run_resolution_training_experiment.py` + shared
+      `build_eval_transform` in `embeddings.py`): train-res x eval-res x
+      pooling matrix (18 cells, protocol-preservation invariant holds in
+      every one). Train/eval resolution MUST match — train@112 -> eval@224
+      collapses 1.0000 -> ~0.50; GeM's gain persists and GROWS after
+      training (train@224: 0.9750 -> 1.0000, best at mismatched eval sizes
+      too). The random-init "low-res better" question saturates on this
+      task and stays open for real/pretrained data. First run's sanity
+      assertion caught a silent train-index/full-dataset index-space bug
+      (training on a scrambled subset incl. val images) — assertions work.
 
 ## Rules of the project
 
